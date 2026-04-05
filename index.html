@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MetaScope — File Metadata Extractor</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Unbounded:wght@300;700;900&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exif-js/2.3.0/exif.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface2: #1a1a24;
+    --border: #2a2a3a;
+    --accent: #00ffe0;
+    --accent2: #ff3cac;
+    --accent3: #ffb800;
+    --text: #e8e8f0;
+    --muted: #666680;
+    --grid: rgba(0,255,224,0.03);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Glow blobs */
+  .blob {
+    position: fixed;
+    border-radius: 50%;
+    filter: blur(120px);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .blob1 { width: 600px; height: 600px; top: -200px; right: -200px; background: rgba(0,255,224,0.06); }
+  .blob2 { width: 500px; height: 500px; bottom: -150px; left: -150px; background: rgba(255,60,172,0.05); }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 40px 24px;
+  }
+
+  /* Header */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 60px;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .logo {
+    font-family: 'Unbounded', sans-serif;
+    font-weight: 900;
+    font-size: 1.8rem;
+    letter-spacing: -0.03em;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .logo span {
+    font-weight: 300;
+    background: var(--text);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .badge {
+    font-size: 0.65rem;
+    padding: 4px 10px;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    border-radius: 2px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    animation: pulse-border 2s ease infinite;
+  }
+
+  @keyframes pulse-border {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+  }
+
+  /* Hero */
+  .hero {
+    text-align: center;
+    margin-bottom: 50px;
+  }
+
+  .hero h1 {
+    font-family: 'Unbounded', sans-serif;
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.04em;
+    margin-bottom: 16px;
+  }
+
+  .hero h1 em {
+    font-style: normal;
+    color: var(--accent);
+  }
+
+  .hero p {
+    color: var(--muted);
+    font-size: 0.85rem;
+    line-height: 1.8;
+    max-width: 500px;
+    margin: 0 auto;
+  }
+
+  /* Drop Zone */
+  .dropzone {
+    border: 2px dashed var(--border);
+    border-radius: 8px;
+    padding: 60px 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    background: var(--surface);
+    position: relative;
+    overflow: hidden;
+    margin-bottom: 40px;
+  }
+
+  .dropzone::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(0,255,224,0.03), transparent);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .dropzone:hover, .dropzone.dragging {
+    border-color: var(--accent);
+    background: rgba(0,255,224,0.03);
+  }
+
+  .dropzone:hover::before, .dropzone.dragging::before {
+    opacity: 1;
+  }
+
+  .dropzone.dragging {
+    transform: scale(1.01);
+    box-shadow: 0 0 40px rgba(0,255,224,0.1);
+  }
+
+  .drop-icon {
+    font-size: 3rem;
+    margin-bottom: 16px;
+    display: block;
+    animation: float 3s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+
+  .drop-title {
+    font-family: 'Unbounded', sans-serif;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 8px;
+  }
+
+  .drop-sub {
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-bottom: 20px;
+  }
+
+  .btn-browse {
+    display: inline-block;
+    padding: 10px 24px;
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s;
+    border-radius: 2px;
+  }
+
+  .btn-browse:hover {
+    background: var(--accent);
+    color: var(--bg);
+  }
+
+  #file-input { display: none; }
+
+  /* File queue */
+  .file-queue {
+    display: none;
+    gap: 12px;
+    flex-direction: column;
+    margin-bottom: 40px;
+  }
+
+  .file-queue.visible { display: flex; }
+
+  .file-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .file-item::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+
+  .file-item:hover { border-color: var(--accent); background: var(--surface2); }
+  .file-item:hover::after { opacity: 1; }
+  .file-item.active { border-color: var(--accent); background: var(--surface2); }
+  .file-item.active::after { opacity: 1; }
+
+  .file-icon { font-size: 1.5rem; flex-shrink: 0; }
+  .file-name { font-size: 0.8rem; font-weight: 700; color: var(--text); }
+  .file-size { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+  .file-remove {
+    margin-left: auto;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 1.1rem;
+    padding: 4px;
+    border-radius: 4px;
+    transition: color 0.2s;
+    background: none;
+    border: none;
+    flex-shrink: 0;
+  }
+  .file-remove:hover { color: var(--accent2); }
+
+  /* Results */
+  .results {
+    display: none;
+    gap: 24px;
+    flex-direction: column;
+  }
+
+  .results.visible { display: flex; }
+
+  .result-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+
+  .result-filename {
+    font-family: 'Unbounded', sans-serif;
+    font-size: 1.1rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    flex: 1;
+    min-width: 200px;
+  }
+
+  .result-type {
+    font-size: 0.65rem;
+    padding: 4px 10px;
+    background: rgba(0,255,224,0.1);
+    color: var(--accent);
+    border-radius: 2px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  /* Preview */
+  .preview-area {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 200px;
+    max-height: 400px;
+  }
+
+  .preview-area img, .preview-area video {
+    max-width: 100%;
+    max-height: 400px;
+    object-fit: contain;
+    display: block;
+  }
+
+  .preview-placeholder {
+    text-align: center;
+    color: var(--muted);
+  }
+
+  .preview-placeholder .icon { font-size: 4rem; margin-bottom: 12px; display: block; }
+  .preview-placeholder p { font-size: 0.75rem; }
+
+  /* Metadata grid */
+  .meta-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 20px;
+  }
+
+  .meta-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .meta-section-title {
+    font-family: 'Unbounded', sans-serif;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 12px 16px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .meta-rows { padding: 0; }
+
+  .meta-row {
+    display: flex;
+    padding: 10px 16px;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+    gap: 12px;
+    align-items: flex-start;
+    transition: background 0.15s;
+  }
+
+  .meta-row:hover { background: rgba(255,255,255,0.02); }
+  .meta-row:last-child { border-bottom: none; }
+
+  .meta-key {
+    font-size: 0.7rem;
+    color: var(--muted);
+    min-width: 130px;
+    flex-shrink: 0;
+    padding-top: 1px;
+  }
+
+  .meta-val {
+    font-size: 0.75rem;
+    color: var(--text);
+    word-break: break-all;
+    line-height: 1.5;
+  }
+
+  .meta-val.highlight { color: var(--accent3); }
+  .meta-val.accent { color: var(--accent); }
+
+  /* Map Section */
+  .map-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .map-section-title {
+    font-family: 'Unbounded', sans-serif;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 12px 16px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    color: var(--accent2);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  #map-container {
+    width: 100%;
+    height: 320px;
+    background: #0d0d15;
+    position: relative;
+  }
+
+  #map-container iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+    filter: invert(1) hue-rotate(180deg) saturate(0.8) brightness(0.8);
+  }
+
+  /* No GPS */
+  .no-gps {
+    padding: 40px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  /* Export btn */
+  .export-row {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .btn-export {
+    padding: 10px 20px;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.2s;
+  }
+
+  .btn-export:hover { border-color: var(--text); color: var(--text); }
+  .btn-export.primary { border-color: var(--accent); color: var(--accent); }
+  .btn-export.primary:hover { background: var(--accent); color: var(--bg); }
+
+  /* Loading */
+  .loading {
+    display: none;
+    text-align: center;
+    padding: 60px;
+    color: var(--muted);
+  }
+
+  .loading.visible { display: block; }
+
+  .spinner {
+    width: 40px;
+    height: 40px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin: 0 auto 16px;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Empty state */
+  .empty-state {
+    text-align: center;
+    padding: 80px 40px;
+    color: var(--muted);
+  }
+
+  .empty-state .big-icon { font-size: 5rem; margin-bottom: 20px; display: block; opacity: 0.4; }
+
+  /* Footer */
+  footer {
+    margin-top: 80px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+    text-align: center;
+    font-size: 0.7rem;
+    color: var(--muted);
+  }
+
+  footer a { color: var(--accent); text-decoration: none; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* Anim */
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .fade-in { animation: fadeIn 0.4s ease forwards; }
+
+  /* Responsive */
+  @media (max-width: 600px) {
+    .meta-key { min-width: 100px; }
+    .hero h1 { font-size: 1.8rem; }
+  }
+</style>
+</head>
+<body>
+
+<div class="blob blob1"></div>
+<div class="blob blob2"></div>
+
+<div class="container">
+
+  <header>
+    <div class="logo">Meta<span>Scope</span></div>
+    <div class="badge">● Live</div>
+  </header>
+
+  <div class="hero">
+    <h1>Baca semua yang<br>tersembunyi di file <em>kamu</em></h1>
+    <p>Upload foto, video, audio, atau dokumen — MetaScope akan membongkar semua metadata tersembunyi termasuk GPS, kamera, waktu, dan lainnya.</p>
+  </div>
+
+  <div class="dropzone" id="dropzone">
+    <span class="drop-icon">📂</span>
+    <div class="drop-title">Drop file di sini</div>
+    <div class="drop-sub">Foto, Video, Audio, Dokumen — semua jenis file diterima</div>
+    <button class="btn-browse" onclick="document.getElementById('file-input').click()">Browse File</button>
+    <input type="file" id="file-input" multiple accept="*/*">
+  </div>
+
+  <div class="file-queue" id="file-queue"></div>
+
+  <div class="loading" id="loading">
+    <div class="spinner"></div>
+    <div style="font-size:0.8rem;">Membaca metadata...</div>
+  </div>
+
+  <div class="results" id="results"></div>
+
+</div>
+
+<footer>
+  <p>MetaScope — semua proses terjadi di browser kamu. File tidak dikirim ke server manapun. 🔒</p>
+</footer>
+
+<script>
+// =====================
+// UTILS
+// =====================
+
+function formatBytes(bytes) {
+  if (!bytes) return '—';
+  const units = ['B','KB','MB','GB','TB'];
+  let i = 0;
+  while (bytes >= 1024 && i < 4) { bytes /= 1024; i++; }
+  return bytes.toFixed(2) + ' ' + units[i];
+}
+
+function formatDate(d) {
+  if (!d) return '—';
+  try {
+    const date = new Date(d);
+    if (isNaN(date)) return String(d);
+    return date.toLocaleString('id-ID', { dateStyle: 'full', timeStyle: 'medium' });
+  } catch { return String(d); }
+}
+
+function getFileIcon(type, name) {
+  const ext = name.split('.').pop().toLowerCase();
+  if (type.startsWith('image/')) return '🖼️';
+  if (type.startsWith('video/')) return '🎬';
+  if (type.startsWith('audio/')) return '🎵';
+  if (type === 'application/pdf') return '📄';
+  const docExts = ['doc','docx','xls','xlsx','ppt','pptx'];
+  if (docExts.includes(ext)) return '📋';
+  return '📁';
+}
+
+function getTypeBadge(type) {
+  if (type.startsWith('image/')) return 'IMAGE';
+  if (type.startsWith('video/')) return 'VIDEO';
+  if (type.startsWith('audio/')) return 'AUDIO';
+  if (type === 'application/pdf') return 'PDF';
+  return 'FILE';
+}
+
+// Convert DMS GPS to decimal
+function dmsToDecimal(dms, ref) {
+  if (!dms || dms.length < 3) return null;
+  const [deg, min, sec] = dms;
+  let decimal = deg + (min / 60) + (sec / 3600);
+  if (ref === 'S' || ref === 'W') decimal = -decimal;
+  return decimal;
+}
+
+// =====================
+// FILE LIST
+// =====================
+
+let fileList = [];
+let currentIndex = 0;
+
+function addFiles(files) {
+  for (const f of files) {
+    if (!fileList.find(x => x.name === f.name && x.size === f.size)) {
+      fileList.push(f);
+    }
+  }
+  renderQueue();
+  if (fileList.length === 1) analyzeFile(0);
+  else if (fileList.length > 0) analyzeFile(currentIndex >= fileList.length ? 0 : currentIndex);
+}
+
+function renderQueue() {
+  const qEl = document.getElementById('file-queue');
+  if (fileList.length === 0) {
+    qEl.classList.remove('visible');
+    qEl.innerHTML = '';
+    return;
+  }
+  qEl.classList.add('visible');
+  qEl.innerHTML = fileList.map((f, i) => `
+    <div class="file-item ${i === currentIndex ? 'active' : ''}" onclick="analyzeFile(${i})">
+      <span class="file-icon">${getFileIcon(f.type, f.name)}</span>
+      <div>
+        <div class="file-name">${f.name}</div>
+        <div class="file-size">${formatBytes(f.size)} · ${f.type || 'unknown'}</div>
+      </div>
+      <button class="file-remove" onclick="event.stopPropagation(); removeFile(${i})">✕</button>
+    </div>
+  `).join('');
+}
+
+function removeFile(i) {
+  fileList.splice(i, 1);
+  if (fileList.length === 0) {
+    document.getElementById('results').classList.remove('visible');
+    document.getElementById('results').innerHTML = '';
+    currentIndex = 0;
+  } else {
+    currentIndex = Math.min(currentIndex, fileList.length - 1);
+    analyzeFile(currentIndex);
+  }
+  renderQueue();
+}
+
+// =====================
+// ANALYZE FILE
+// =====================
+
+function analyzeFile(index) {
+  currentIndex = index;
+  renderQueue();
+
+  const file = fileList[index];
+  const loading = document.getElementById('loading');
+  const results = document.getElementById('results');
+
+  loading.classList.add('visible');
+  results.classList.remove('visible');
+  results.innerHTML = '';
+
+  const isImage = file.type.startsWith('image/');
+  const isVideo = file.type.startsWith('video/');
+  const isAudio = file.type.startsWith('audio/');
+
+  const reader = new FileReader();
+
+  reader.onload = function(e) {
+    const url = e.target.result;
+
+    if (isImage && window.EXIF) {
+      EXIF.getData(file, function() {
+        const exif = EXIF.getAllTags(this);
+        renderResults(file, url, exif, 'image');
+      });
+    } else if (isVideo) {
+      extractVideoMeta(file, url);
+    } else if (isAudio) {
+      renderResults(file, url, {}, 'audio');
+    } else {
+      renderResults(file, url, {}, 'file');
+    }
+  };
+
+  reader.readAsDataURL(file);
+}
+
+function extractVideoMeta(file, url) {
+  const video = document.createElement('video');
+  video.preload = 'metadata';
+  video.onloadedmetadata = function() {
+    const meta = {
+      duration: video.duration,
+      videoWidth: video.videoWidth,
+      videoHeight: video.videoHeight
+    };
+    URL.revokeObjectURL(video.src);
+    renderResults(file, url, meta, 'video');
+  };
+  video.onerror = () => renderResults(file, url, {}, 'video');
+  video.src = url;
+}
+
+// =====================
+// RENDER RESULTS
+// =====================
+
+function renderResults(file, url, exif, mediaType) {
+  const loading = document.getElementById('loading');
+  const results = document.getElementById('results');
+
+  loading.classList.remove('visible');
+
+  // Base info
+  const lastMod = file.lastModified ? new Date(file.lastModified) : null;
+
+  // GPS
+  let lat = null, lon = null, altitude = null;
+  if (exif) {
+    const gpsLat = exif.GPSLatitude;
+    const gpsLon = exif.GPSLongitude;
+    const gpsLatRef = exif.GPSLatitudeRef;
+    const gpsLonRef = exif.GPSLongitudeRef;
+    if (gpsLat && gpsLon) {
+      lat = dmsToDecimal(gpsLat, gpsLatRef);
+      lon = dmsToDecimal(gpsLon, gpsLonRef);
+    }
+    if (exif.GPSAltitude) {
+      altitude = typeof exif.GPSAltitude === 'object' 
+        ? (exif.GPSAltitude.numerator / exif.GPSAltitude.denominator).toFixed(1) + ' m'
+        : exif.GPSAltitude + ' m';
+    }
+  }
+
+  // Date taken
+  let dateTaken = null;
+  if (exif) {
+    const raw = exif.DateTimeOriginal || exif.DateTime || exif.DateTimeDigitized;
+    if (raw) {
+      dateTaken = raw.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1-$2-$3');
+    }
+  }
+
+  // Build HTML
+  let html = `<div class="fade-in">`;
+
+  // Header
+  html += `
+    <div class="result-header">
+      <div class="result-filename">${file.name}</div>
+      <div class="result-type">${getTypeBadge(file.type)}</div>
+    </div>
+  `;
+
+  // Preview
+  html += `<div class="preview-area">`;
+  if (mediaType === 'image') {
+    html += `<img src="${url}" alt="preview">`;
+  } else if (mediaType === 'video') {
+    html += `<video src="${url}" controls style="max-width:100%;max-height:400px;"></video>`;
+  } else if (mediaType === 'audio') {
+    html += `<div class="preview-placeholder"><span class="icon">🎵</span><audio src="${url}" controls style="margin-top:8px;width:80%;"></audio></div>`;
+  } else {
+    html += `<div class="preview-placeholder"><span class="icon">${getFileIcon(file.type, file.name)}</span><p>Preview tidak tersedia untuk tipe file ini</p></div>`;
+  }
+  html += `</div>`;
+
+  // Metadata grid
+  html += `<div class="meta-grid">`;
+
+  // === Section 1: File Dasar ===
+  html += `<div class="meta-section">
+    <div class="meta-section-title">🗂 Informasi File</div>
+    <div class="meta-rows">`;
+
+  const fileRows = [
+    ['Nama File', file.name, ''],
+    ['Ukuran', formatBytes(file.size), 'highlight'],
+    ['Tipe MIME', file.type || '—', 'accent'],
+    ['Ekstensi', file.name.includes('.') ? '.' + file.name.split('.').pop() : '—', ''],
+    ['Terakhir Dimodifikasi', lastMod ? formatDate(lastMod) : '—', ''],
+  ];
+
+  fileRows.forEach(([k, v, cls]) => {
+    html += `<div class="meta-row"><div class="meta-key">${k}</div><div class="meta-val ${cls}">${v}</div></div>`;
+  });
+
+  html += `</div></div>`;
+
+  // === Section 2: Kamera / Media ===
+  if (mediaType === 'image' && exif && Object.keys(exif).length > 0) {
+    html += `<div class="meta-section">
+      <div class="meta-section-title">📷 Info Kamera</div>
+      <div class="meta-rows">`;
+
+    const camRows = [
+      ['Tanggal Diambil', dateTaken ? formatDate(dateTaken) : '—', 'highlight'],
+      ['Pabrikan', exif.Make || '—', ''],
+      ['Model Kamera', exif.Model || '—', 'accent'],
+      ['Lensa', exif.LensModel || exif.LensMake || '—', ''],
+      ['Software', exif.Software || '—', ''],
+      ['Orientasi', formatOrientation(exif.Orientation), ''],
+    ];
+
+    camRows.forEach(([k, v, cls]) => {
+      html += `<div class="meta-row"><div class="meta-key">${k}</div><div class="meta-val ${cls}">${v}</div></div>`;
+    });
+
+    html += `</div></div>`;
+
+    // === Section 3: Pengaturan Kamera ===
+    html += `<div class="meta-section">
+      <div class="meta-section-title">⚙️ Pengaturan Eksposur</div>
+      <div class="meta-rows">`;
+
+    const shootRows = [
+      ['ISO', exif.ISOSpeedRatings || '—', ''],
+      ['Shutter Speed', formatExposure(exif.ExposureTime), ''],
+      ['Aperture (f)', exif.FNumber ? 'f/' + toDecimal(exif.FNumber) : '—', ''],
+      ['Focal Length', exif.FocalLength ? toDecimal(exif.FocalLength) + ' mm' : '—', ''],
+      ['Flash', formatFlash(exif.Flash), ''],
+      ['White Balance', exif.WhiteBalance === 0 ? 'Auto' : exif.WhiteBalance === 1 ? 'Manual' : exif.WhiteBalance ?? '—', ''],
+      ['Metering Mode', formatMetering(exif.MeteringMode), ''],
+      ['Exposure Mode', exif.ExposureMode === 0 ? 'Auto' : exif.ExposureMode === 1 ? 'Manual' : '—', ''],
+    ];
+
+    shootRows.forEach(([k, v, cls]) => {
+      html += `<div class="meta-row"><div class="meta-key">${k}</div><div class="meta-val ${cls}">${v}</div></div>`;
+    });
+
+    html += `</div></div>`;
+
+    // === Section 4: Dimensi Gambar ===
+    html += `<div class="meta-section">
+      <div class="meta-section-title">📐 Dimensi & Warna</div>
+      <div class="meta-rows">`;
+
+    const dimRows = [
+      ['Lebar', exif.PixelXDimension ? exif.PixelXDimension + ' px' : '—', ''],
+      ['Tinggi', exif.PixelYDimension ? exif.PixelYDimension + ' px' : '—', ''],
+      ['Resolusi X', exif.XResolution ? toDecimal(exif.XResolution) + ' dpi' : '—', ''],
+      ['Resolusi Y', exif.YResolution ? toDecimal(exif.YResolution) + ' dpi' : '—', ''],
+      ['Ruang Warna', formatColorSpace(exif.ColorSpace), ''],
+      ['Depth Warna', exif.BitsPerSample || '—', ''],
+    ];
+
+    dimRows.forEach(([k, v, cls]) => {
+      html += `<div class="meta-row"><div class="meta-key">${k}</div><div class="meta-val ${cls}">${v}</div></div>`;
+    });
+
+    html += `</div></div>`;
+  }
+
+  // === Section Video ===
+  if (mediaType === 'video' && exif) {
+    html += `<div class="meta-section">
+      <div class="meta-section-title">🎬 Informasi Video</div>
+      <div class="meta-rows">`;
+
+    const dur = exif.duration;
+    const durStr = dur ? `${Math.floor(dur/60)}m ${Math.floor(dur%60)}s` : '—';
+
+    const vidRows = [
+      ['Durasi', durStr, 'highlight'],
+      ['Resolusi', exif.videoWidth && exif.videoHeight ? `${exif.videoWidth} × ${exif.videoHeight} px` : '—', 'accent'],
+      ['Codec', file.type || '—', ''],
+    ];
+
+    vidRows.forEach(([k, v, cls]) => {
+      html += `<div class="meta-row"><div class="meta-key">${k}</div><div class="meta-val ${cls}">${v}</div></div>`;
+    });
+
+    html += `</div></div>`;
+  }
+
+  html += `</div>`; // end meta-grid
+
+  // === GPS MAP (merged) ===
+  if (lat !== null && lon !== null) {
+    const coordStr = `${lat.toFixed(6)},${lon.toFixed(6)}`;
+    const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+    const osmUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}&zoom=16`;
+
+    html += `
+      <div class="map-section fade-in">
+        <div class="map-section-title">📍 Lokasi GPS — Di Mana File Ini Diambil</div>
+        <div id="map-container">
+          <iframe 
+            src="https://www.openstreetmap.org/export/embed.html?bbox=${lon-0.008}%2C${lat-0.008}%2C${lon+0.008}%2C${lat+0.008}&layer=mapnik&marker=${lat}%2C${lon}"
+            allowfullscreen loading="lazy">
+          </iframe>
+        </div>
+        <div class="meta-rows">
+          <div class="meta-row">
+            <div class="meta-key">Koordinat</div>
+            <div class="meta-val accent" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span>${lat.toFixed(8)}°, ${lon.toFixed(8)}°</span>
+              <button onclick="navigator.clipboard.writeText('${coordStr}').then(()=>{this.textContent='✓ Disalin!';setTimeout(()=>this.textContent='Copy',1500)})" style="font-family:inherit;font-size:0.65rem;padding:3px 10px;background:transparent;border:1px solid var(--accent);color:var(--accent);cursor:pointer;border-radius:2px;letter-spacing:0.08em;">Copy</button>
+            </div>
+          </div>
+          ${altitude ? `<div class="meta-row"><div class="meta-key">Altitude</div><div class="meta-val">${altitude}</div></div>` : ''}
+          ${exif?.GPSImgDirection ? `<div class="meta-row"><div class="meta-key">Arah Kamera</div><div class="meta-val">${toDecimal(exif.GPSImgDirection)}°</div></div>` : ''}
+          ${exif?.GPSSpeed ? `<div class="meta-row"><div class="meta-key">Kecepatan</div><div class="meta-val">${toDecimal(exif.GPSSpeed)} km/h</div></div>` : ''}
+          <div class="meta-row">
+            <div class="meta-key">Buka di</div>
+            <div class="meta-val" style="display:flex;gap:10px;flex-wrap:wrap;">
+              <a href="${gmapsUrl}" target="_blank" style="color:var(--accent2);text-decoration:none;font-size:0.75rem;">Google Maps ↗</a>
+              <a href="${osmUrl}" target="_blank" style="color:var(--accent);text-decoration:none;font-size:0.75rem;">OpenStreetMap ↗</a>
+              <a href="https://www.google.com/maps/search/?api=1&query=${lat},${lon}" target="_blank" style="color:var(--accent3);text-decoration:none;font-size:0.75rem;">Cari di Google ↗</a>
+            </div>
+          </div>
+        </div>
+      </div>`;
+
+  } else if (mediaType === 'image') {
+    html += `
+      <div class="map-section">
+        <div class="map-section-title">📍 Lokasi GPS</div>
+        <div class="no-gps">⚠️ Tidak ada data GPS pada file ini.<br>GPS mungkin dinonaktifkan saat foto diambil, atau sudah dihapus.</div>
+      </div>`;
+  }
+
+  // Export
+  html += `
+    <div class="export-row">
+      <button class="btn-export" onclick="copyJSON(${currentIndex})">Copy JSON</button>
+      <button class="btn-export primary" onclick="downloadJSON(${currentIndex})">↓ Export JSON</button>
+    </div>
+  `;
+
+  html += `</div>`; // end fade-in
+
+  results.innerHTML = html;
+  results.classList.add('visible');
+
+  // Store exif for export
+  window._lastExif = { file: { name: file.name, size: file.size, type: file.type, lastModified: file.lastModified }, exif, mediaType, gps: lat ? { lat, lon, altitude } : null };
+}
+
+// =====================
+// FORMATTERS
+// =====================
+
+function toDecimal(val) {
+  if (!val) return '—';
+  if (typeof val === 'object' && val.numerator !== undefined) {
+    return (val.numerator / val.denominator).toFixed(2);
+  }
+  if (typeof val === 'object' && val.length === 2) {
+    return (val[0] / val[1]).toFixed(4);
+  }
+  return val;
+}
+
+function formatExposure(val) {
+  if (!val) return '—';
+  if (typeof val === 'object' && val.numerator !== undefined) {
+    const n = val.numerator, d = val.denominator;
+    return n + '/' + d + ' s';
+  }
+  return val + ' s';
+}
+
+function formatOrientation(o) {
+  const map = {1:'Normal',2:'Flip H',3:'180°',4:'Flip V',5:'Transpose',6:'90° CW',7:'Transverse',8:'90° CCW'};
+  return map[o] || o || '—';
+}
+
+function formatFlash(f) {
+  if (f === undefined || f === null) return '—';
+  return f & 1 ? 'Menyala' : 'Tidak Menyala';
+}
+
+function formatMetering(m) {
+  const map = {0:'Unknown',1:'Average',2:'Center Weighted',3:'Spot',4:'Multi Spot',5:'Pattern',6:'Partial'};
+  return map[m] || m || '—';
+}
+
+function formatColorSpace(cs) {
+  if (cs === 1) return 'sRGB';
+  if (cs === 65535) return 'Uncalibrated';
+  return cs || '—';
+}
+
+// =====================
+// EXPORT
+// =====================
+
+function getExportData(index) {
+  return window._lastExif || {};
+}
+
+function downloadJSON(index) {
+  const data = getExportData(index);
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = (data.file?.name || 'metadata') + '_metadata.json';
+  a.click();
+}
+
+function copyJSON(index) {
+  const data = getExportData(index);
+  navigator.clipboard.writeText(JSON.stringify(data, null, 2)).then(() => {
+    const btn = event.target;
+    btn.textContent = '✓ Disalin!';
+    setTimeout(() => { btn.textContent = 'Copy JSON'; }, 2000);
+  });
+}
+
+// =====================
+// DRAG & DROP
+// =====================
+
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('file-input');
+
+dropzone.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  dropzone.classList.add('dragging');
+});
+
+dropzone.addEventListener('dragleave', () => {
+  dropzone.classList.remove('dragging');
+});
+
+dropzone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropzone.classList.remove('dragging');
+  addFiles([...e.dataTransfer.files]);
+});
+
+dropzone.addEventListener('click', (e) => {
+  if (e.target.tagName !== 'BUTTON') {
+    fileInput.click();
+  }
+});
+
+fileInput.addEventListener('change', () => {
+  addFiles([...fileInput.files]);
+});
+</script>
+
+</body>
+</html>
